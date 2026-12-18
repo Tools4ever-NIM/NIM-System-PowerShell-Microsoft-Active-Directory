@@ -451,6 +451,14 @@ function Convert-ADPropertyCollection {
             $p_mapped = if ($Global:PropertyNamesMap[$p]) { $Global:PropertyNamesMap[$p] } else { $p }
             $value_collection = $PropertyCollection[$p_mapped]
 
+            # AD may omit binary attributes, for example when the account cannot read the security descriptor.
+            # Leave derived flags unknown rather than passing null to a binary constructor.
+            if (($p_mapped -eq 'nTSecurityDescriptor' -or $p_mapped -eq 'objectSid') -and
+                ($null -eq $value_collection -or $null -eq $value_collection[0] -or $value_collection[0].Length -eq 0)) {
+                $object[$p] = $null
+                continue
+            }
+
             if ($time_properties.Contains($p.ToLower())) {
                 $li = if ($value_collection[0] -is [System.__ComObject]) {
                           ConvertFrom-ADLargeInteger $value_collection[0]
@@ -657,7 +665,7 @@ function Convert-ADPropertyCollection {
             }
             elseif ($p -eq 'objectSID') {
                 # Convert to string
-                $value = try { (New-Object System.Security.Principal.SecurityIdentifier($value_collection[0], 0)).Value } catch { "" }
+                $value = try { (New-Object System.Security.Principal.SecurityIdentifier($value_collection[0], 0) -ErrorAction Stop).Value } catch { "" }
             }
             elseif ($p -eq 'PasswordExpirationDate') {
                 # $value_collection[0] is 'adsPath'
@@ -687,6 +695,7 @@ function Convert-ADPropertyCollection {
                 $value = @()
 
                 foreach ($bin_sid in $value_collection) {
+                    if ($null -eq $bin_sid -or $bin_sid.Length -eq 0) { continue }
                     $value += (New-Object System.Security.Principal.SecurityIdentifier($bin_sid, 0)).Value
                 }
             }
